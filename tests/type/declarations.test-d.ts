@@ -1,6 +1,6 @@
 import type { GraphElement as ElementGraphElement } from '@core/element/graph-element';
 import type { GraphElement as PublicGraphElement } from '@core';
-import { connectedNodes, cleanSelection, readonlySet } from '@core';
+import { connectedNodes, cleanSelection, readonlySet, isNode, isEdge } from '@core';
 import { describe, expectTypeOf, it } from 'vitest';
 
 import { Edge } from '@core/element/edge';
@@ -68,4 +68,10 @@ it('types protected sets and iterable exports', () => {
   expectTypeOf(exportDiagram(elements)).toEqualTypeOf<string>();
   // @ts-expect-error mutation is not exposed
   elements.clear();
+});
+
+it('narrows unknown values to graph element kinds using exported guards', () => {
+  const values: unknown[] = [];
+  expectTypeOf(values.filter(isNode)).toEqualTypeOf<Node[]>();
+  expectTypeOf(values.filter(isEdge)).toEqualTypeOf<Edge[]>();
 });

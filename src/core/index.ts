@@ -3,6 +3,7 @@ export { Node } from './element/node.ts';
 export { Edge } from './element/edge.ts';
 export type { Endpoint } from './element/edge.ts';
 export { exportDiagram, saveDiagram } from './export/export-diagram.ts';
+export { isNode, isEdge } from './element/graph-element.ts';
 export type { GraphElement } from './element/graph-element.ts';
 export { connectedNodes } from './query/connected-nodes.ts';
 export { cleanSelection } from './query/clean-selection.ts';

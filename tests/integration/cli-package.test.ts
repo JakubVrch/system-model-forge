@@ -19,7 +19,7 @@ it('packs and installs production-only core, declarations, child and executable 
  expect(await readFile(join(packageDir,'dist/core/index.d.ts'),'utf8')).toContain('Node');
  expect(await readdir(packageDir)).not.toContain('src');
  expect(await readdir(join(consumer,'node_modules'))).not.toContain('vitest');
- await writeFile(join(consumer,'model.partition.ts'), "import { Edge, Node, definePartition } from 'governed-model-core'; class Service extends Node { from='Prague'; to='Brno'; } class Calls extends Edge {} const n=new Service('n', 'Installed'); const e=new Calls(undefined, undefined, 'e', 'Calls'); export const partition=definePartition({id:'installed',name:'Installed',elements:{all:new Set([n,e])},diagrams:{chart:{data:new Set([n]),inNotation:'installed exact',fileExtension:'.txt'}}});");
+ await writeFile(join(consumer,'model.partition.ts'), "import { Edge, Node, definePartition } from 'governed-model-core'; class Service extends Node { from='Prague'; to='Brno'; } class Calls extends Edge {} const n=new Service('n', 'Installed'); const e=new Calls(undefined, undefined, 'e', 'Calls'); export const partition=definePartition({id:'installed',name:'Installed',elements:{all:new Set([n,e])},diagrams:{chart:{data:new Set([n]),inNotation:() => 'installed exact',fileExtension:'.txt'}}});");
  const binary = join(consumer,'node_modules/.bin',process.platform === 'win32' ? 'model-forge.cmd' : 'model-forge');
  for (const args of [['--help'],['--version'],['partition-info'],['list-elements'],['build','--out','out']]) {
   const { stdout } = await exec(binary,[...args,'--format=json'], { cwd: consumer, timeout: 15000, shell: process.platform === 'win32' });

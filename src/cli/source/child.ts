@@ -1,21 +1,47 @@
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { realpath } from 'node:fs/promises';
+import { relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Command, Invocation } from '@cli/arguments/options';
+import { contained } from '@cli/filesystem/paths';
 import { selectCandidates, validatePartition } from '@cli/source/select';
 import { CHILD_ERROR_KIND, type ChildRequest, type ChildResponse, type ChildResult } from '@cli/source/result';
 import { CliError, failure } from '@cli/errors';
 import type { Entry, LoadedCandidate } from '@cli/source/model';
 
-async function loadCandidates(entries: Entry[]): Promise<LoadedCandidate[]> {
+function sourceLocation(error: unknown, root: string): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const loader = fileURLToPath(import.meta.url);
+  for (const frame of error.stack?.split('\n') ?? []) {
+    const location = frame.trim().match(/^at (?:.*? \()?((?:file:\/\/|\/|[A-Za-z]:[\\/]).+):(\d+):(\d+)\)?$/);
+    if (!location) continue;
+    const [, source, line, column] = location;
+    let file: string;
+    try {
+      file = source!.startsWith('file:') ? fileURLToPath(source!) : source!;
+    } catch {
+      continue;
+    }
+    if (file === loader || !contained(root, file) || file.split(sep).includes('node_modules')) continue;
+    return `${relative(root, file).split(sep).join('/')}:${line}:${column}`;
+  }
+  return undefined;
+}
+
+async function loadCandidates(root: string, entries: Entry[]): Promise<LoadedCandidate[]> {
   const loaded: LoadedCandidate[] = [];
   for (const entry of entries) {
+    const url = pathToFileURL(entry.absolutePath).href;
     let partition: unknown;
     try {
-      const source = await import(pathToFileURL(entry.absolutePath).href);
+      const source = await import(url);
       partition = source.partition;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CliError(`${entry.path}: ${detail}`, { path: entry.path });
+      const location = sourceLocation(error, root);
+      throw new CliError(
+        `${entry.path}: Cannot load partition: ${detail}${location ? ` (${location})` : ''}`,
+        { path: entry.path },
+      );
     }
     validatePartition(partition, entry.path);
     loaded.push({ entry, partition });
@@ -47,7 +73,7 @@ export function runSourceCommand<Kind extends Command>(
       if (!isInvocationFor(invocation, command)) {
         throw new CliError('Source child received a request for the wrong command');
       }
-      const loaded = await loadCandidates(entries);
+      const loaded = await loadCandidates(await realpath(invocation.root), entries);
       const selected = selectCandidates(loaded, invocation.ids, invocation.names);
       response = run(invocation, selected, loaded);
     } catch (error) {

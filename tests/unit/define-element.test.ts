@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { defineElement, Node, Edge } from '@core';
 
 class ServiceNode extends Node {
-  public constructor(public id: string, name = id, public readonly options = { enabled: true }) {
+  protected readonly macro = 'service';
+  private readonly multiplicity = 1;
+
+  public describe(): string {
+    return this.macro.repeat(this.multiplicity);
+  }
+
+  public constructor(public readonly id: string, name = id, public readonly options = { enabled: true }) {
     super(id, name);
   }
 }
@@ -37,6 +44,8 @@ describe('defineElement', () => {
     expect(Object.isFrozen(first)).toBe(true);
     expect(Reflect.set(first, 'id', 'changed')).toBe(false);
     expect(Reflect.set(first, 'name', 'Changed')).toBe(false);
+    expect(Reflect.set(first, 'added', true)).toBe(false);
+    expect(first.describe()).toBe('service');
     expect(Object.isFrozen(options)).toBe(false);
     options.enabled = false;
     expect(first.options.enabled).toBe(false);

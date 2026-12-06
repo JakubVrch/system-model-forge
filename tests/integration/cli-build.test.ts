@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { mkdir, readFile, readdir, stat, symlink, writeFile, link } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { temporaryDirectory, runCli } from './cli-helpers.ts';
+import { linkBuiltPackage, temporaryDirectory, runCli } from './cli-helpers.ts';
 const root = resolve('tests/integration/fixtures/cli/build');
 it('builds nested partitions with exact bytes, collisions, empty diagrams and summaries agreeing across formats', async () => {
  await using temp = await temporaryDirectory(); const out = join(temp.path, 'out');
@@ -27,7 +27,7 @@ it('dry-run lists the same planned artifacts without creating output and selecto
 });
 it('validates a later invalid diagram before any writes, and reports deterministic partial I/O failure', async () => {
  await using temp = await temporaryDirectory(); const source = join(temp.path, 'source'), out = join(temp.path, 'out'); await mkdir(source);
- await writeFile(join(source, 'entry.partition.ts'), "export const partition = {id:'bad',name:'Bad',elements:{},metamodel:{},diagrams:{a:{data:new Set(),inNotation:'ok',fileExtension:'.txt'},z:{data:new Set(),inNotation:'bad',fileExtension:'.'}}};");
+ await writeFile(join(source, 'entry.partition.ts'), "export const partition = {id:'bad',name:'Bad',elements:{},metamodel:{},diagrams:{a:{data:new Set(),inNotation:() => 'ok',fileExtension:'.txt'},z:{data:new Set(),inNotation:() => 'bad',fileExtension:'.'}}};");
  const bad = await runCli(['build', '--root', source, '--out', out, '--format=json']);
  expect(bad.status).toBe(1); expect(JSON.parse(bad.stdout)).toMatchObject({ success: false, data: null, error: { context: { exportKey: 'z' } } }); await expect(stat(out)).rejects.toThrow();
  await mkdir(join(out, 'child/grandchild/details.txt'), { recursive: true });
@@ -55,7 +55,7 @@ it('normalizes Unicode and space paths and counts actual host case collisions in
  // Probe the actual volume rather than assuming an OS implies case sensitivity.
  await writeFile(join(out, 'Probe.txt'), 'probe');
  const foldsCase = await stat(join(out, 'probe.txt')).then(() => true, () => false);
- await writeFile(join(source, folder, 'model.partition.ts'), "export const partition={id:'unicode',name:'Ž Space',elements:{},metamodel:{},diagrams:{View:{data:new Set(),inNotation:'first',fileExtension:'.txt'},view:{data:new Set(),inNotation:'last Ž\\n',fileExtension:'.txt'}}};");
+ await writeFile(join(source, folder, 'model.partition.ts'), "export const partition={id:'unicode',name:'Ž Space',elements:{},metamodel:{},diagrams:{View:{data:new Set(),inNotation:() => 'first',fileExtension:'.txt'},view:{data:new Set(),inNotation:() => 'last Ž\\n',fileExtension:'.txt'}}};");
  const args = ['build', '--root', source, '--out', out, '--path', `${folder}/*.partition.ts`, '--format=json'];
  const dry = await runCli([...args, '--dry-run']);
  expect(dry.status, dry.stderr).toBe(0);
@@ -91,7 +91,7 @@ it('protects path-excluded source entries from destination hard links before any
   const excluded = join(source, 'excluded.partition.ts');
   const original = "throw Error('excluded entry must never load');";
   await writeFile(excluded, original);
-  await writeFile(join(source, 'selected.partition.ts'), "export const partition={id:'selected',name:'Selected',elements:{},metamodel:{},diagrams:{a:{data:new Set(),inNotation:'first',fileExtension:'.txt'},z:{data:new Set(),inNotation:'overwrite',fileExtension:'.txt'}}};");
+  await writeFile(join(source, 'selected.partition.ts'), "export const partition={id:'selected',name:'Selected',elements:{},metamodel:{},diagrams:{a:{data:new Set(),inNotation:() => 'first',fileExtension:'.txt'},z:{data:new Set(),inNotation:() => 'overwrite',fileExtension:'.txt'}}};");
   await link(excluded, join(out, 'z.txt'));
   for (const flags of [[], ['--dry-run']]) {
     const result = await runCli(['build', '--root', source, '--path=selected.partition.ts', '--out', out, '--format=json', ...flags]);
@@ -101,4 +101,97 @@ it('protects path-excluded source entries from destination hard links before any
     expect(await readFile(excluded, 'utf8')).toBe(original);
     await expect(stat(join(out, 'a.txt'))).rejects.toThrow();
   }
+});
+
+it('builds a parent view over child elements with independent shared vocabulary', async () => {
+  await using temp = await temporaryDirectory();
+  const root = resolve('tests/integration/fixtures/cli/shared-vocabulary');
+  const out = join(temp.path, 'out');
+  const result = await runCli(['build', '--root', root, '--path=parent.partition.ts', '--out', out, '--format=json']);
+  expect(result.status, result.stdout).toBe(0);
+  expect(await readFile(join(out, 'view.mmd'), 'utf8')).toBe('Child');
+});
+
+it('renders after graph loading and skips callbacks in inspection and excluded builds', async () => {
+ await using temp = await temporaryDirectory();
+ const root = temp.path;
+ await linkBuiltPackage(root);
+ await writeFile(join(root, 'package.json'), '{"type":"module"}');
+ await mkdir(join(root, 'late'));
+ await writeFile(join(root, 'anchor.ts'), `
+   import { Node } from 'governed-model-core';
+   export const anchor = new Node('anchor', 'Anchor');
+ `);
+ await writeFile(join(root, 'a.partition.ts'), `
+   import { definePartition } from 'governed-model-core';
+   import { appendFileSync } from 'node:fs';
+   import { anchor } from './anchor.ts';
+   if (anchor.outgoing.size) throw Error('expected to publish before the late relationship');
+   let renders = 0;
+   export const partition = definePartition({ id: 'root', name: 'Root', diagrams: {
+     view: { data: new Set([anchor]), fileExtension: '.txt', inNotation() {
+       if (!this.data.has(anchor)) throw Error('missing published diagram data');
+       if (++renders !== 1) throw Error('renderer called more than once');
+       appendFileSync(new URL('./rendered.log', import.meta.url), 'rendered\\n');
+       return [...anchor.outgoing].map(edge => edge.to.name).join('\\n') + '\\n';
+     } },
+   } });
+ `);
+ await writeFile(join(root, 'late/late.partition.ts'), `
+   import { Edge, Node, definePartition } from 'governed-model-core';
+   import { anchor } from '../anchor.ts';
+   new Edge(anchor, new Node('late', 'Late'), 'edge', 'Edge');
+   export const partition = definePartition({ id: 'late', name: 'Late', diagrams: {
+     fixed: { data: new Set(), fileExtension: '.txt', inNotation: () => ' fixed text\\n' },
+   } });
+ `);
+ const out = join(root, 'out');
+ for (const args of [
+   ['partition-info'],
+   ['list-elements'],
+   ['trace-element', 'anchor'],
+   ['build', '--out', out, '--path=late/**'],
+ ]) {
+   const result = await runCli([...args, '--root', root, '--format=json']);
+   expect(result.status, result.stdout).toBe(0);
+   await expect(stat(join(root, 'rendered.log'))).rejects.toThrow();
+   await expect(stat(join(out, 'view.txt'))).rejects.toThrow();
+ }
+ const args = ['build', '--root', root, '--out', out, '--format=json'];
+ const previewOut = join(root, 'preview');
+ const preview = await runCli(['build', '--root', root, '--out', previewOut, '--format=json', '--dry-run']);
+ expect(preview.status, preview.stdout).toBe(0);
+ expect(await readFile(join(root, 'rendered.log'), 'utf8')).toBe('rendered\n');
+ await expect(stat(previewOut)).rejects.toMatchObject({ code: 'ENOENT' });
+ for (let attempt = 0; attempt < 2; attempt++) {
+   const result = await runCli(args);
+   expect(result.status, result.stdout).toBe(0);
+   expect(await readFile(join(out, 'view.txt'), 'utf8')).toBe('Late\n');
+   expect(await readFile(join(out, 'late/fixed.txt'), 'utf8')).toBe(' fixed text\n');
+ }
+ expect(await readFile(join(root, 'rendered.log'), 'utf8')).toBe('rendered\nrendered\nrendered\n');
+}, 30_000);
+
+it.each([
+ "() => { throw Error('author failure'); }",
+ '() => 5',
+ "async () => { throw Error('async failure'); }",
+])('writes nothing after a later failed render: %s', async renderer => {
+ await using temp = await temporaryDirectory();
+ const root = temp.path;
+ const out = join(root, 'out');
+ await writeFile(join(root, 'entry.partition.ts'), `
+   export const partition = {id:'render',name:'Render',elements:{},metamodel:{},diagrams:{
+     a:{data:new Set(),inNotation:() => 'first',fileExtension:'.txt'},
+     z:{data:new Set(),inNotation:${renderer},fileExtension:'.txt'}
+   }};
+ `);
+ for (const flags of [[], ['--dry-run']]) {
+   const result = await runCli(['build', '--root', root, '--out', out, '--format=json', ...flags]);
+   expect(result.status).toBe(1);
+   expect(JSON.parse(result.stdout).error.context).toMatchObject({
+     path: 'entry.partition.ts', partitionId: 'render', exportGroup: 'diagrams', exportKey: 'z',
+   });
+   await expect(stat(out)).rejects.toMatchObject({ code: 'ENOENT' });
+ }
 });

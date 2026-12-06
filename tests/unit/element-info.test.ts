@@ -24,7 +24,7 @@ it('returns fresh frozen own-data snapshots without evaluating getters or naviga
 });
 
 it('keeps author identity, endpoints, business kind, overrides and factory behavior separate', () => {
-  class Flow extends Edge { kind = 'publish'; }
+  class Flow extends Edge { readonly kind = 'publish'; }
   const node = defineElement(Node), flow = defineElement(Flow);
   const a = node('same', 'Same'), b = node('same', 'Same'), edge = flow(a, b, 'flow', 'Flow');
   expect(a).not.toBe(b); expect(node.is(a)).toBe(true); expect(Object.isFrozen(edge)).toBe(true);

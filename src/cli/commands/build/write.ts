@@ -3,7 +3,6 @@ import path from 'node:path';
 import { canonical, contained, fileIdentity, isMissingPath, PARTITION_ENTRY_SUFFIX } from '@cli/filesystem/paths';
 import { CliError, type ErrorContext } from '@cli/errors';
 import { DIAGRAM_EXPORT_GROUP, type PartitionIdentity } from '@cli/source/model';
-import { ordinal } from '@cli/ordering';
 import type { BuildArtifact, BuildPlan, BuildSummary } from '@cli/commands/build/result';
 
 /** Existing regular-file obstructions are write errors; symlinks are preflight errors. */
@@ -69,17 +68,14 @@ async function foldsCase(target: string): Promise<boolean> {
   }
 }
 export async function executeBuild(
-  plan: BuildPlan, root: string, out: string, dryRun: boolean, sourceIdentities: ReadonlySet<string>,
+  plan: BuildPlan, root: string, out: string, sourceIdentities: ReadonlySet<string>,
 ): Promise<BuildSummary> {
   const sourceRoot = await realpath(root);
   const output = path.resolve(out);
   await rejectSymlinks(output);
   const canonicalOutput = await canonical(output);
   if (canonicalOutput === sourceRoot) throw new CliError('Build destination must differ from source root', { destination: out });
-  const partitions = [...plan.partitions].sort((left, right) => ordinal(left.path, right.path)).map(partition => ({
-    ...partition,
-    artifacts: [...partition.artifacts].sort((left, right) => ordinal(left.diagramKey, right.diagramKey)),
-  }));
+  const { dryRun, partitions } = plan;
   const planned = new Set<string>();
   const caseInsensitive = await foldsCase(output);
   // Complete validation before mkdir or writeFile. Never trust IPC paths alone.
@@ -107,7 +103,7 @@ export async function executeBuild(
   if (dryRun) {
     summary.partitions = partitions.map(p => ({ id: p.id, name: p.name, path: p.path, diagrams: p.artifacts.map(a => a.diagramKey) }));
     summary.plannedFiles = planned.size;
-    summary.artifacts = partitions.flatMap(p => p.artifacts.map(({ text: _text, ...artifact }) => artifact));
+    summary.artifacts = partitions.flatMap(partition => partition.artifacts);
     return summary;
   }
   const successful = new Set<string>();

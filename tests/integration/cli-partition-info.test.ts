@@ -49,7 +49,7 @@ it('reports the entry path once and preserves the invalid diagram key', async ()
   const path = 'demo.partition.ts';
   await writeFile(join(temp.path, path), `export const partition = {
     id: 'demo', name: 'Demo', elements: {}, metamodel: {},
-    diagrams: { overview: { data: new Set(), inNotation: '' } },
+    diagrams: { overview: { data: new Set(), inNotation: () => '' } },
   };`);
 
   const result = await runCli(['partition-info', '--root', temp.path, '--format=json']);

@@ -7,10 +7,12 @@ export type BuildArtifact = {
   path: string;
 };
 
-type PlannedArtifact = BuildArtifact & { text: string };
+export type RenderedArtifact = BuildArtifact & { text: string };
 
-export type PlannedPartition = PartitionIdentity & { artifacts: PlannedArtifact[] };
-export type BuildPlan = { partitions: PlannedPartition[] };
+export type PlannedPartition<Artifact extends BuildArtifact> = PartitionIdentity & { artifacts: Artifact[] };
+export type BuildPlan =
+  | { dryRun: true; partitions: PlannedPartition<BuildArtifact>[] }
+  | { dryRun: false; partitions: PlannedPartition<RenderedArtifact>[] };
 
 type ProcessedPartition = PartitionIdentity & { diagrams: string[] };
 

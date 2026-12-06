@@ -3,10 +3,10 @@ import type { ElementDefinition } from '../element/define-element.ts';
 import type { GraphElement } from '../element/graph-element.ts';
 import type { ModelElement } from '../element/model-element.ts';
 
-/** An authored view: its selected elements and already-rendered diagram text. */
+/** An authored view: its selected elements and on-demand text renderer. */
 export interface PartitionDiagram<T extends GraphElement = GraphElement> {
   readonly data: ReadonlySet<T>;
-  readonly inNotation: string;
+  readonly inNotation: () => string;
   readonly fileExtension: string;
 }
 
@@ -64,7 +64,7 @@ export interface Partition<
  * Omitted groups become empty immutable mappings in the returned partition.
  *
  * Copies and freezes publication containers and snapshots set membership, keeping
- * element/definition identities, iteration order, and supplied diagram text.
+ * element/definition identities, iteration order, and supplied diagram renderers.
  * Model state passes through unchanged: authors maintain its immutability.
  * No child loading, metamodel inheritance, selection expansion, or rendering occurs.
  */
@@ -82,8 +82,12 @@ export function definePartition<
   }
   for (const key of Object.keys(input.diagrams ?? {})) {
     const source = input.diagrams![key]!;
+    const { inNotation, fileExtension } = source;
+    if (typeof inNotation !== 'function') {
+      throw new TypeError(`Partition ${JSON.stringify(input.id)} diagram ${JSON.stringify(key)} requires an inNotation renderer`);
+    }
     const data = readonlySet(source.data);
-    diagrams[key] = Object.freeze({ data, inNotation: source.inNotation, fileExtension: source.fileExtension });
+    diagrams[key] = Object.freeze({ data, inNotation, fileExtension });
   }
   for (const key of Object.keys(input.metamodel ?? {})) {
     metamodel[key] = input.metamodel![key]!;

@@ -27,8 +27,10 @@ export function validatePartition(value: unknown, sourcePath: string): asserts v
     if (!set(members)) invalid('element export requires a readonly set', key);
   }
   for (const [key, diagram] of Object.entries(partition.diagrams as Record<string, unknown>)) {
-    if (!record(diagram) || !set(diagram.data) || typeof diagram.inNotation !== 'string' || typeof diagram.fileExtension !== 'string') {
+    if (!record(diagram) || !set(diagram.data) || typeof diagram.fileExtension !== 'string') {
       invalid('diagram requires data, inNotation and fileExtension', key);
+    } else if (typeof diagram.inNotation !== 'function') {
+      invalid('diagram requires an inNotation renderer', key);
     }
   }
   for (const [key, definition] of Object.entries(partition.metamodel as Record<string, unknown>)) {
