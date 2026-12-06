@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defineElement, definePartition, Node, Edge, readonlySet } from '@core';
 
 class Item extends Node {
-  metadata = { labels: ['original'] };
-  constructor(public id: string) { super(id, 'Item'); }
+  readonly metadata = { labels: ['original'] };
+  constructor(public readonly id: string) { super(id, 'Item'); }
 }
 const item = defineElement(Item);
 const empty = { id: '', name: '', elements: {}, diagrams: {}, metamodel: {} };
@@ -114,20 +114,20 @@ it('publishes independent diagram snapshots and exact authored text without comp
   const diagramOnly = new Item('diagram-only');
   const edge = new Edge(local, foreign, 'relationship', 'Relationship');
   const source = new Set([diagramOnly, foreign]);
-  const first = { data: source, fileExtension: '.mmd', inNotation: ' \n authored text\t\n' };
-  const second = { data: readonlySet([edge]), fileExtension: '.mmd', inNotation: 'unrelated text' };
-  const diagrams = { first, second, empty: { data: readonlySet<Node>(), fileExtension: '.mmd', inNotation: '' } };
+  const first = { data: source, fileExtension: '.mmd', inNotation: () => ' \n authored text\t\n' };
+  const second = { data: readonlySet([edge]), fileExtension: '.mmd', inNotation: () => 'unrelated text' };
+  const diagrams = { first, second, empty: { data: readonlySet<Node>(), fileExtension: '.mmd', inNotation: () => '' } };
   const partition = definePartition({ ...empty, elements: { local: new Set([local]) }, diagrams });
   source.clear();
-  first.inNotation = 'changed';
+  first.inNotation = () => 'changed';
   first.data = new Set();
-  diagrams.second = { data: readonlySet(), fileExtension: '.mmd', inNotation: 'changed' };
+  diagrams.second = { data: readonlySet(), fileExtension: '.mmd', inNotation: () => 'changed' };
   expect([...partition.diagrams.first.data]).toEqual([diagramOnly, foreign]);
-  expect(partition.diagrams.first.inNotation).toBe(' \n authored text\t\n');
+  expect(partition.diagrams.first.inNotation()).toBe(' \n authored text\t\n');
   expect([...partition.diagrams.second.data]).toEqual([edge]);
-  expect(partition.diagrams.second.inNotation).toBe('unrelated text');
+  expect(partition.diagrams.second.inNotation()).toBe('unrelated text');
   expect(partition.diagrams.empty.data.size).toBe(0);
-  expect(partition.diagrams.empty.inNotation).toBe('');
+  expect(partition.diagrams.empty.inNotation()).toBe('');
   expect(Reflect.get(partition.diagrams, 'missing')).toBeUndefined();
   expect(Reflect.get(partition.diagrams, 'toString')).toBeUndefined();
   expect([...partition.elements.local]).toEqual([local]);
@@ -148,16 +148,16 @@ it('publishes independent diagram snapshots and exact authored text without comp
 it('retains dangling diagram edges without cleanup', () => {
   const edge = new Edge(undefined, undefined, 'relationship', 'Relationship');
   const partition = definePartition({ ...empty, diagrams: {
-    dangling: { data: new Set([edge]), fileExtension: '.mmd', inNotation: 'supplied' },
+    dangling: { data: new Set([edge]), fileExtension: '.mmd', inNotation: () => 'supplied' },
   } });
   expect([...partition.diagrams.dangling.data]).toEqual([edge]);
-  expect(partition.diagrams.dangling.inNotation).toBe('supplied');
+  expect(partition.diagrams.dangling.inNotation()).toBe('supplied');
 });
 
 it('passes authored model state and definition guards through without inspection or freezing', () => {
   class Metadata { value = 1; }
   class Authored extends Node {
-    metadata = { nested: ['original'], map: new Map(), set: new Set(), date: new Date(),
+    readonly metadata = { nested: ['original'], map: new Map(), set: new Set(), date: new Date(),
       bytes: new Uint8Array(1), custom: new Metadata() };
   }
   const value = new Authored('authored', 'Node');
@@ -167,7 +167,7 @@ it('passes authored model state and definition guards through without inspection
   const guardState = new Map();
   Object.defineProperty(definition.is, 'metadata', { value: guardState });
   const child = definePartition({ ...empty, elements: { value: new Set([value]) },
-    diagrams: { view: { data: new Set([value]), fileExtension: '.mmd', inNotation: 'authored' } }, metamodel: { definition } });
+    diagrams: { view: { data: new Set([value]), fileExtension: '.mmd', inNotation: () => 'authored' } }, metamodel: { definition } });
   const parent = definePartition({ ...empty, elements: child.elements, diagrams: child.diagrams, metamodel: child.metamodel });
   expect([...parent.elements.value][0]).toBe(value);
   expect([...parent.diagrams.view.data][0]).toBe(value);
@@ -188,7 +188,7 @@ it('normalizes omitted contribution groups into independent frozen empty mapping
     { id: 'root', name: 'Root' },
     { id: 'vocabulary', name: 'Vocabulary', metamodel: { item } },
     { id: 'model', name: 'Model', elements: { local: new Set([value]) } },
-    { id: 'view', name: 'View', diagrams: { overview: { data: new Set([value]), fileExtension: '.mmd', inNotation: 'text' } } },
+    { id: 'view', name: 'View', diagrams: { overview: { data: new Set([value]), fileExtension: '.mmd', inNotation: () => 'text' } } },
   ];
   for (const input of inputs) {
     const partition = definePartition(input);
@@ -203,11 +203,27 @@ it('normalizes omitted contribution groups into independent frozen empty mapping
 
 it('copies the exact required extension into a frozen diagram without changing membership', () => {
   const value = new Node('extension-node', 'Node');
-  const source = { data: new Set([value]), inNotation: ' exact\n', fileExtension: '.diagram.txt' };
+  const source = { data: new Set([value]), inNotation: () => ' exact\n', fileExtension: '.diagram.txt' };
   const result = definePartition({ id: 'extension', name: 'Extension', diagrams: { view: source } });
   source.fileExtension = '.changed';
   expect(result.diagrams.view.fileExtension).toBe('.diagram.txt');
-  expect(result.diagrams.view.inNotation).toBe(' exact\n');
+  expect(result.diagrams.view.inNotation()).toBe(' exact\n');
   expect([...result.diagrams.view.data]).toEqual([value]);
   expect(Object.isFrozen(result.diagrams.view)).toBe(true);
+});
+
+it('retains the renderer by identity without invoking it and rejects direct text', () => {
+  let calls = 0;
+  const renderer = () => { calls++; return 'text'; };
+  const entry = definePartition({
+    id: 'view', name: 'View',
+    diagrams: { overview: { data: readonlySet(), inNotation: renderer, fileExtension: '.mmd' } },
+  });
+  expect(entry.diagrams.overview.inNotation).toBe(renderer);
+  expect(calls).toBe(0);
+  expect(() => definePartition({
+    id: 'legacy', name: 'Legacy',
+    // @ts-expect-error exercise runtime validation for untyped callers
+    diagrams: { overview: { data: readonlySet(), inNotation: 'text', fileExtension: '.mmd' } },
+  })).toThrow(/legacy.*overview.*renderer/);
 });

@@ -74,7 +74,7 @@ it('selects exact IDs amid duplicate names and repeats all JSON results and arti
  await using temp = await temporaryDirectory();
  for (const id of ['a','b']) {
   await mkdir(join(temp.path,id));
-  await writeFile(join(temp.path,id,'model.partition.ts'), `export const partition = {id:'${id}',name:'Same',elements:{},diagrams:{chart:{data:new Set(),inNotation:'${id} exact',fileExtension:'.txt'}},metamodel:{}};`);
+  await writeFile(join(temp.path,id,'model.partition.ts'), `export const partition = {id:'${id}',name:'Same',elements:{},diagrams:{chart:{data:new Set(),inNotation:() => '${id} exact',fileExtension:'.txt'}},metamodel:{}};`);
  }
  for (const command of ['partition-info','list-elements','build']) {
   const results = [];

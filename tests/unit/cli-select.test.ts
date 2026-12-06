@@ -23,3 +23,12 @@ it('validates public groups but allows distinct elements with duplicate IDs', ()
  expect(() => validatePartition({ id: 'a', name: 'A' }, 'a.partition.ts')).toThrow();
  expect(() => validatePartition(definePartition({ id: 'a', name: 'A', elements: { items: new Set([new Node('same', 'Node'), new Node('same', 'Node')]) } }), 'a.partition.ts')).not.toThrow();
 });
+
+it('validates callable notation without rendering and rejects direct text with provenance', () => {
+ const source = { id: 'diagram', name: 'Diagram', elements: {}, metamodel: {},
+  diagrams: { view: { data: new Set(), inNotation: () => { throw Error('unexpected render'); }, fileExtension: '.txt' } } };
+ expect(() => validatePartition(source, 'model.partition.ts')).not.toThrow();
+ expect(() => validatePartition({
+   ...source, diagrams: { view: { ...source.diagrams.view, inNotation: 'direct text' } },
+ }, 'model.partition.ts')).toThrow(/model\.partition\.ts.*view.*renderer/);
+});

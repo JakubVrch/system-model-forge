@@ -48,8 +48,8 @@ describe('microservice environment', () => {
       const diagram = exportDiagram(overview.data, `C4Component\ntitle ${title}`, '');
       const destination = path.join(directory, 'events.mmd');
 
-      expect(diagram).toBe(overview.inNotation);
-      await saveDiagram(overview.inNotation, destination);
+      expect(diagram).toBe(overview.inNotation());
+      await saveDiagram(overview.inNotation(), destination);
 
       expect(await readFile(destination, 'utf8')).toBe(expected);
     } finally {

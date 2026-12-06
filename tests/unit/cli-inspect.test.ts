@@ -3,7 +3,7 @@ import { Node, Edge, definePartition } from '@core';
 import { inspectElements } from '@cli/commands/list-elements/inspect';
 import { selectExports } from '@cli/source/select';
 export function candidate(elements: Record<string, ReadonlySet<Node | Edge>>) {
- return { entry: { path: 'a.partition.ts', absolutePath: '/a.partition.ts', parentPath: null }, partition: definePartition({ id: 'p', name: 'P', elements, diagrams: { same: { data: new Set<Node>(), inNotation: '', fileExtension: '.txt' } } }) };
+ return { entry: { path: 'a.partition.ts', absolutePath: '/a.partition.ts', parentPath: null }, partition: definePartition({ id: 'p', name: 'P', elements, diagrams: { same: { data: new Set<Node>(), inNotation: () => '', fileExtension: '.txt' } } }) };
 }
 it('keeps export groups and empty memberships, validates each requested key', () => {
  const c = candidate({ same: new Set() });

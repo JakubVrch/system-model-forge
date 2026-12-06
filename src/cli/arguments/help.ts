@@ -26,7 +26,7 @@ Usage: model-forge <command> [options]
                            Identity, model type and endpoints survive projection.
   --out <directory>         build: required destination, different from the source root.
                            Relative paths resolve from the working directory.
-  --dry-run                build: validate and show planned paths without writing artifacts.
+  --dry-run                build: render diagrams and validate paths without writing artifacts.
                            Authored source and imports still execute.
   --depth <positive-int>    trace-element: maximum relationship hops (default: 1).
 

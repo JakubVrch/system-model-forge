@@ -110,3 +110,33 @@ describe('connectedNodes', () => {
     expect(result.size).toBe(0);
   });
 });
+
+it('follows transitive paths by reference in breadth-first order', () => {
+  const start = new Node('start', 'Start');
+  const otherStart = new Node('other', 'Other start');
+  const first = new Node('same', 'First');
+  const second = new Node('same', 'Second');
+  const third = new Node('third', 'Third');
+  const fourth = new Node('fourth', 'Fourth');
+  const excluded = new Node('excluded', 'Excluded');
+  new EventEdge(start, first, 'one', 'One');
+  new EventEdge(otherStart, second, 'two', 'Two');
+  new EventEdge(first, third, 'three', 'Three');
+  new EventEdge(second, third, 'converging', 'Converging');
+  new EventEdge(third, fourth, 'four', 'Four');
+  new EventEdge(fourth, start, 'cycle', 'Cycle');
+  new EventEdge(start, start, 'self', 'Self');
+  new EventEdge(start, undefined, 'dangling', 'Dangling');
+  new Edge(first, excluded, 'excluded', 'Excluded');
+
+  const starts = new Set([start, otherStart]);
+  const filter = (edge: Edge) => edge instanceof EventEdge;
+  const transitive = { transitive: true };
+  expect([...connectedNodes(starts, filter, 'outgoing', transitive)]).toEqual([first, second, third, fourth]);
+  expect([...connectedNodes(new Set([third]), filter, 'incoming', transitive)]).toEqual([first, second, start, otherStart, fourth]);
+  expect([...connectedNodes(new Set([third]), filter, 'both', transitive)]).toEqual([first, second, fourth, start, otherStart]);
+  expect([...connectedNodes(new Set(), filter, 'outgoing', transitive)]).toEqual([]);
+  expect([...connectedNodes(starts, filter, 'outgoing', { transitive: false })]).toEqual(
+    [...connectedNodes(starts, filter, 'outgoing')],
+  );
+});

@@ -1,4 +1,4 @@
-import { Edge, Node } from '@core';
+import { isEdge, isNode } from '@core';
 import { CliError } from '@cli/errors';
 import type { Identity } from '@cli/source/model';
 
@@ -13,8 +13,8 @@ export function readData(value: unknown, key: PropertyKey): unknown {
 }
 
 export function kindOf(value: unknown): 'node' | 'edge' {
-  if (value instanceof Node) return 'node';
-  if (value instanceof Edge) return 'edge';
+  if (isNode(value)) return 'node';
+  if (isEdge(value)) return 'edge';
   throw new CliError('Expected an instance of Node or Edge from the same governed-model-core package as the CLI');
 }
 

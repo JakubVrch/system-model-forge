@@ -116,14 +116,14 @@ Use `cleanSelection` before rendering when dangling relationships should be omit
 
 ## Features
 
-- `defineElement()` exposes typed creation and an `.is` type guard for a model class. It shallow-freezes each instance after construction and freezes the callable definition.
-- `Node` and `Edge` are extensible via subclassing and custom `toNotation()` methods.
+- `defineElement()` preserves the concrete class type, including protected and private members, and exposes a class-specific `.is` guard. Declare public data fields readonly, including inherited fields. TypeScript checks non-callable public data. Declare callable fields readonly as well, since TypeScript cannot reliably distinguish them from methods. The factory shallow-freezes each instance and freezes the callable definition.
+- `Node` and `Edge` are extensible via subclassing and custom `toNotation()` methods. Use `isNode(value)` and `isEdge(value)` to narrow mixed selections by class, including subclasses.
 - `Node.edges`, `Node.outgoing`, and `Node.incoming` return runtime-protected ReadonlySet snapshots in registration order.
 - `findById(set, id)` returns the first element with a strictly matching authored ID, or `undefined`. It preserves object identity and scans in iteration order without copying the set. Members must declare an `id`; its type is preserved. Duplicate IDs return the first match.
 - `filterSet()` filters a readonly set into a protected snapshot and preserves type-guard narrowing.
 - `unionSet()` combines iterable collections into a protected set, inferring their combined element type and preserving first-occurrence order.
 - `readonlySet()` creates identity-unique, insertion-ordered snapshots with runtime mutation protection.
-- `connectedNodes()` follows one filtered hop in outgoing, incoming, or both directions; `cleanSelection()` removes edges with absent endpoints. Both accept and return readonly sets.
+- `connectedNodes(starts, predicate, direction)` follows one filtered hop in outgoing, incoming, or both directions. Pass `{ transitive: true }` as a fourth argument to follow all matching paths in breadth-first order. This returns each reached node once by identity and excludes the starting nodes. `cleanSelection()` removes edges with absent endpoints. Both helpers accept and return readonly sets.
 - `exportDiagram()` accepts any iterable of graph elements, renders nodes before edges and preserves the start and end text exactly as supplied.
 - Repeated exports of the same selection are byte-identical.
 - `saveDiagram()` writes the generated diagram to disk.
@@ -141,8 +141,10 @@ await saveDiagram(diagram, './system-context.mmd');
 
 `definePartition({ id, name, elements?, diagrams?, metamodel? })` publishes named
 immutable sets, diagram records (`{ data, inNotation, fileExtension }`), and callable definitions.
-Exact keys, element identities, set order, definition signatures, and supplied text
-are preserved. Native `Set` inputs are accepted; published sets are readonly.
+Exact keys, element identities, set order, definition signatures, and renderer references
+are preserved. Native `Set` inputs are accepted and published sets are readonly. Define
+`inNotation` as a synchronous zero-argument function returning text. For fixed text,
+use `inNotation: () => text`.
 
 A partition entry makes the contributions it maintains discoverable to authors and
 the CLI for model exploration and builds. It describes a
@@ -266,13 +268,23 @@ import { saveDiagram } from 'governed-model-core';
 
 const newService = services.metamodel.service('new-service', 'New service');
 const localModel = serviceA.elements.localModel;
-await saveDiagram(serviceA.diagrams.eventOverview.inNotation, './service-a.mmd');
+await saveDiagram(serviceA.diagrams.eventOverview.inNotation(), './service-a.mmd');
 ```
 
 Child authoring imports `../services.partition.ts` for vocabulary. That partition
 does not import its children, so this introduces no cycle. Infrastructure definitions
 and instances are accessed through their owning topics/databases partition entries.
-Parents do not forward these contributions merely to make them reachable.
+Each partition publishes the contributions it owns.
+
+If the parent also publishes a view over its children, give shared types an
+upstream owner. For example, put the shared metamodel in
+`services/vocabulary/vocabulary.partition.ts`. Import that entry from
+`services/services.partition.ts` and `services/service-a/service-a.partition.ts`.
+The parent can then import Service A's entry and use its published element set
+as the data for a parent-owned diagram. Service A imports its own definitions
+and elements directly from its internal modules. Importing the parent entry
+for vocabulary would create a cycle because the parent imports Service A for its view.
+If a partition fails to load, the CLI reports the entry path and the original error. When the runtime identifies a model source location, the message includes its file and line.
 
 ### Publication protection
 
@@ -287,9 +299,9 @@ publication adds no deeper enforcement. The framework protects publication struc
 while model authors are responsible for the state behind the exported references.
 
 Graph adjacency remains live: constructing a later edge to a published node changes
-a fresh adjacency read. Prior adjacency snapshots and partition membership remain
-unchanged. Diagram text is supplied by the author and is never regenerated or checked
-for equivalence automatically.
+a fresh adjacency read. Prior adjacency snapshots and published selection membership
+remain unchanged. A diagram renderer can read live adjacency when invoked after
+loading. The published `data` set remains the selection captured at publication.
 
 `tests/integration/microservice-environment.test.ts` verifies all six partitions,
 local publication boundaries, shared vocabulary and infrastructure references,
@@ -310,7 +322,7 @@ Author models with `Node` and `Edge` from the same built `governed-model-core`
 package that provides the CLI. The CLI recognizes subclasses through inheritance.
 The exploratory `graphKind` export has been removed.
 
-Nodes require `Node(id, name)` and edges require `Edge(from, to, id, name)`. Custom constructors forward the authored ID and name. Authors own any uniqueness rules for their models. Every diagram requires an explicit `fileExtension` (for example `.mmd`), preserved alongside its exact text and membership. The required name changes the public constructor signatures.
+Nodes require `Node(id, name)` and edges require `Edge(from, to, id, name)`. Custom constructors forward the authored ID and name. Authors own any uniqueness rules for their models. Every diagram requires an explicit `fileExtension` (for example `.mmd`), preserved alongside its renderer and membership. The required name changes the public constructor signatures.
 
 `getElementInfo()` returns a fresh readonly snapshot of supported own enumerable data fields (strings, finite numbers, null, undefined), excluding identity and framework state. It skips getters and richer values. Override it to compute or rename business attributes. Store internal state in `#private` or non-enumerable fields: ordinary TypeScript-private fields are still enumerable at runtime.
 
@@ -352,7 +364,7 @@ memberships. The build writes the two published `eventOverview.mmd` files beneat
 | `--property <name>` | `list-elements` | Repeatable business attribute projection; metadata stays visible. |
 | `--limit <positive integer>` | `list-elements` | Limit each node and edge group independently; retain total/returned/omitted counts. |
 | `--out <directory>` | `build` | Required destination, resolved from current directory. |
-| `--dry-run` | `build` | Validate and show planned files; write no tool-managed files or caches. |
+| `--dry-run` | `build` | Render diagrams and validate planned files without writing artifacts. |
 | `--depth <positive integer>` | `trace-element` | Maximum relationship hops, defaulting to one. |
 
 Both `--option value` and `--option=value` work. Root, output, and config paths
@@ -426,8 +438,12 @@ No prompts, colors, or default stack traces are emitted.
 
 ### Build and source execution
 
-Build writes exact published text to `<out>/<source-folder>/<key><fileExtension>`.
-All selected diagrams and destinations are validated before writes, including
+After model loading, build invokes each selected renderer once and writes its exact
+returned text to `<out>/<source-folder>/<key><fileExtension>`. Keep rendering
+deterministic for a given loaded graph. Inspection reads selection or metadata without invoking renderers.
+Dry runs render and validate selected diagrams, then report planned paths. A thrown renderer or a non-text
+result identifies the affected partition and diagram and fails before artifact
+writes. All selected diagrams and destinations are validated before writes, including
 containment, source-entry protection, and symlink checks. Output must differ from
 the source root. Empty text creates an empty file; extensions may be multipart.
 Writes are unconditional, ordered by source path then diagram key. For collisions,
@@ -450,7 +466,7 @@ base constructor and use `this.name` where fixtures previously used a label. Add
 
 ```ts
 const diagrams = {
-  overview: { data: selection, inNotation: exportContext('Overview', selection), fileExtension: '.mmd' },
+  overview: { data: selection, inNotation: () => exportContext('Overview', selection), fileExtension: '.mmd' },
 };
 ```
 
